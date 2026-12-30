@@ -42,7 +42,7 @@ fn is_valid_cidr(raw: &str) -> bool {
 /// Appends the Tailscale outbound, prepends its routing rules and points MagicDNS at it.
 ///
 /// Runs after every profile override so a subscription cannot remove tailnet reachability.
-pub fn use_tailscale(mut config: Mapping, settings: Option<&IVergeTailscale>) -> Mapping {
+pub(super) fn use_tailscale(mut config: Mapping, settings: Option<&IVergeTailscale>) -> Mapping {
     let Some(settings) = settings else {
         return config;
     };

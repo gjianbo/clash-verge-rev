@@ -107,7 +107,7 @@ export function TailscaleViewer({ ref }: { ref?: Ref<DialogRef> }) {
           enable: values.enable,
           name: values.name.trim() || DEFAULT_NAME,
           hostname: values.hostname.trim() || null,
-          auth_key: values.authKey.trim() || null,
+          ...(values.authKey.trim() ? { auth_key: values.authKey.trim() } : {}),
           state_dir: verge?.tailscale?.state_dir ?? null,
           accept_routes: values.acceptRoutes,
           routes: routeItems,
