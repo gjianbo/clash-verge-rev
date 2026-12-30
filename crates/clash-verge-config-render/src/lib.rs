@@ -2,15 +2,18 @@ mod field;
 mod merge;
 mod script;
 mod seq;
+mod tailscale;
 mod tun;
 
 pub use seq::SeqMap;
+pub use tailscale::TailscaleSettings;
 
 use self::{
     field::{lowercase_config_keys, use_lowercase, use_sort},
     merge::use_merge,
     script::use_script,
     seq::use_seq,
+    tailscale::use_tailscale,
     tun::use_tun,
 };
 use clash_verge_logging::{Type, logging};
@@ -53,6 +56,7 @@ pub struct RenderSettings {
     pub socks_enabled: bool,
     pub http_enabled: bool,
     pub enable_external_controller: bool,
+    pub tailscale: Option<TailscaleSettings>,
     #[cfg(not(target_os = "windows"))]
     pub redir_enabled: bool,
     #[cfg(target_os = "linux")]
@@ -647,6 +651,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         socks_enabled,
         http_enabled,
         enable_external_controller,
+        tailscale,
         #[cfg(not(target_os = "windows"))]
         redir_enabled,
         #[cfg(target_os = "linux")]
@@ -701,6 +706,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
 
     let discarded_keys = authoritative.overridden(&authoritative.fingerprints, &authoritative.current(&config));
     let config = authoritative.enforce(config);
+    let config = use_tailscale(config, tailscale.as_ref());
     let config = ensure_tun_default_mtu(config);
     let config = ensure_lan_bind_address(config);
 

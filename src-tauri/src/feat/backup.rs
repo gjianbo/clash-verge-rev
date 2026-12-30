@@ -1,5 +1,5 @@
 use crate::{
-    config::{Config, IClashTemp, IVerge, profiles::load_profiles},
+    config::{Config, IClashTemp, IVerge, IVergeTailscale, profiles::load_profiles},
     core::{CoreManager, auto_backup, backup, proxy_control, proxy_control::SystemProxyStateUnknown},
     process::AsyncHandler,
     utils::{
@@ -29,6 +29,7 @@ async fn finalize_restored_verge_config(
     webdav_url: Option<String>,
     webdav_username: Option<String>,
     webdav_password: Option<String>,
+    tailscale: Option<IVergeTailscale>,
 ) -> Result<()> {
     let config_write = Config::lock_config_write().await;
 
@@ -37,6 +38,12 @@ async fn finalize_restored_verge_config(
     restored.webdav_url = webdav_url;
     restored.webdav_username = webdav_username;
     restored.webdav_password = webdav_password;
+    if let Some(live_tailscale) = tailscale {
+        match restored.tailscale.as_mut() {
+            Some(restored_tailscale) => restored_tailscale.auth_key = live_tailscale.auth_key,
+            None => restored.tailscale = Some(live_tailscale),
+        }
+    }
     restored.save_file().await?;
 
     let restored_clash = IClashTemp::new().await;
@@ -134,13 +141,14 @@ pub async fn delete_webdav_backup(filename: String) -> Result<()> {
 
 /// Backup creation strips the WebDAV credentials, so the live ones are kept.
 async fn restore_backup_archive(path: PathBuf) -> Result<()> {
-    let (webdav_url, webdav_username, webdav_password) = {
+    let (webdav_url, webdav_username, webdav_password, tailscale) = {
         let verge = Config::verge().await;
         let verge = verge.latest_arc();
         (
             verge.webdav_url.clone(),
             verge.webdav_username.clone(),
             verge.webdav_password.clone(),
+            verge.tailscale.clone(),
         )
     };
 
@@ -155,7 +163,7 @@ async fn restore_backup_archive(path: PathBuf) -> Result<()> {
     .map_err(|join| anyhow!("backup extraction task failed: {join}"))??;
 
     let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
-    finalize_restored_verge_config(webdav_url, webdav_username, webdav_password).await
+    finalize_restored_verge_config(webdav_url, webdav_username, webdav_password, tailscale).await
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(filename = %filename))]

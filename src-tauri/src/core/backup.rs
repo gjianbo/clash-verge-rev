@@ -298,11 +298,7 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
 
     let verge_text = fs::read_to_string(dirs::verge_path()?).await?;
     let mut verge_config: serde_json::Value = serde_yaml_ng::from_str(&verge_text)?;
-    if let Some(obj) = verge_config.as_object_mut() {
-        obj.remove("webdav_username");
-        obj.remove("webdav_password");
-        obj.remove("webdav_url");
-    }
+    strip_backup_credentials(&mut verge_config);
     archive
         .start_file(dirs::VERGE_CONFIG)?
         .write_all(serde_yaml_ng::to_string(&verge_config)?.as_bytes())?;
@@ -319,4 +315,55 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
         .write_all(&fs::read(dirs::profiles_path()?).await?)?;
     archive.finish()?;
     Ok((zip_file_name, zip_path))
+}
+
+/// Credentials are encrypted with a per-installation key that backup archives do not carry.
+fn strip_backup_credentials(verge_config: &mut serde_json::Value) {
+    let Some(obj) = verge_config.as_object_mut() else {
+        return;
+    };
+    obj.remove("webdav_username");
+    obj.remove("webdav_password");
+    obj.remove("webdav_url");
+    if let Some(tailscale) = obj.get_mut("tailscale").and_then(serde_json::Value::as_object_mut) {
+        tailscale.remove("auth_key");
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic, reason = "tests assert by panicking")]
+mod tests {
+    use super::strip_backup_credentials;
+
+    #[test]
+    fn backup_strips_credentials_but_keeps_tailscale_settings() {
+        let mut config = serde_json::json!({
+            "webdav_url": "https://dav.example",
+            "webdav_username": "alice",
+            "webdav_password": "encrypted-password",
+            "tailscale": {
+                "enable": true,
+                "name": "TS",
+                "auth_key": "encrypted-key",
+                "state_dir": "tailscale"
+            }
+        });
+
+        strip_backup_credentials(&mut config);
+
+        assert!(config.get("webdav_url").is_none());
+        assert!(config.get("webdav_username").is_none());
+        assert!(config.get("webdav_password").is_none());
+        let tailscale = config
+            .get("tailscale")
+            .and_then(serde_json::Value::as_object)
+            .expect("tailscale mapping");
+        assert!(tailscale.get("auth_key").is_none());
+        assert_eq!(tailscale.get("enable").and_then(serde_json::Value::as_bool), Some(true));
+        assert_eq!(tailscale.get("name").and_then(serde_json::Value::as_str), Some("TS"));
+        assert_eq!(
+            tailscale.get("state_dir").and_then(serde_json::Value::as_str),
+            Some("tailscale")
+        );
+    }
 }

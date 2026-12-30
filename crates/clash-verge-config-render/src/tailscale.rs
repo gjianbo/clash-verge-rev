@@ -1,6 +1,6 @@
-use crate::config::IVergeTailscale;
 use clash_verge_logging::{Type, logging};
 use serde_yaml_ng::{Mapping, Value};
+use tristr::alias::String;
 
 const DEFAULT_NAME: &str = "TS";
 const DEFAULT_HOSTNAME: &str = "clash-verge";
@@ -8,6 +8,20 @@ const DEFAULT_STATE_DIR: &str = "tailscale";
 const DOMAIN_SUFFIX: &str = "ts.net";
 const CGNAT_V4: &str = "100.64.0.0/10";
 const CGNAT_V6: &str = "fd7a:115c:a1e0::/48";
+
+#[derive(Default, Debug, Clone)]
+pub struct TailscaleSettings {
+    pub enable: Option<bool>,
+    pub name: Option<String>,
+    pub hostname: Option<String>,
+    pub auth_key: Option<String>,
+    pub state_dir: Option<String>,
+    pub accept_routes: Option<bool>,
+    pub routes: Option<Vec<String>>,
+    pub udp: Option<bool>,
+    pub dialer_proxy: Option<String>,
+    pub exit_node: Option<String>,
+}
 
 fn text<'a>(value: Option<&'a str>, fallback: &'a str) -> &'a str {
     value
@@ -41,8 +55,9 @@ fn is_valid_cidr(raw: &str) -> bool {
 
 /// Appends the Tailscale outbound, prepends its routing rules and points MagicDNS at it.
 ///
-/// Runs after every profile override so a subscription cannot remove tailnet reachability.
-pub(super) fn use_tailscale(mut config: Mapping, settings: Option<&IVergeTailscale>) -> Mapping {
+/// Runs after every profile override so a subscription cannot remove tailnet reachability,
+/// and before proxy-group cleanup so groups may reference the injected outbound.
+pub(super) fn use_tailscale(mut config: Mapping, settings: Option<&TailscaleSettings>) -> Mapping {
     let Some(settings) = settings else {
         return config;
     };
@@ -62,7 +77,17 @@ pub(super) fn use_tailscale(mut config: Mapping, settings: Option<&IVergeTailsca
         );
         return config;
     };
-    let name = text(settings.name.as_deref(), DEFAULT_NAME);
+    let requested_name = text(settings.name.as_deref(), DEFAULT_NAME);
+    let name = if requested_name.contains(',') || requested_name.chars().any(char::is_control) {
+        logging!(
+            warn,
+            Type::Config,
+            "Invalid Tailscale outbound name {requested_name:?}; using {DEFAULT_NAME:?}"
+        );
+        DEFAULT_NAME
+    } else {
+        requested_name
+    };
     if has_proxy_or_group(&config, name) {
         logging!(
             warn,
@@ -168,10 +193,11 @@ fn inject_dns_policy(config: &mut Mapping, name: &str) {
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic, reason = "tests assert by panicking")]
 mod tests {
-    use super::*;
+    use super::{TailscaleSettings, use_tailscale};
+    use serde_yaml_ng::{Mapping, Value};
 
-    fn settings() -> IVergeTailscale {
-        IVergeTailscale {
+    fn settings() -> TailscaleSettings {
+        TailscaleSettings {
             enable: Some(true),
             auth_key: Some("tskey-auth-test".into()),
             accept_routes: Some(true),

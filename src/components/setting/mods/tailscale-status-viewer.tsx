@@ -50,6 +50,7 @@ function peerAddress(peer: TailscalePeer) {
 }
 
 function connectionLabel(peer: TailscalePeer) {
+  if (!peer.online) return ''
   if (peer.endpoint) return `direct · ${peer.endpoint}`
   if (peer.relay) return `relay · ${peer.relay}`
   return ''

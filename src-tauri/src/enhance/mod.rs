@@ -1,20 +1,18 @@
 mod chain;
-mod tailscale;
 
 use self::chain::load_chain_item;
-use self::tailscale::use_tailscale;
 use crate::config::dns::{DnsOverrideState, dns_override_source};
 use crate::core::handle::Handle;
 use crate::core::notify::NoticeStatus;
 use crate::utils::dirs;
 use crate::{
-    config::{Config, IProfiles, IVerge, IVergeTailscale, PrfItem, profiles::current_mapping},
+    config::{Config, IProfiles, IVerge, PrfItem, profiles::current_mapping},
     constants,
     utils::tmpl,
 };
 use anyhow::{Context as _, Result};
 use clash_verge_config_render::{
-    ChainItem, ChainType, RenderProfile, RenderSettings, RenderedConfig, ResultLog, SeqMap, render,
+    ChainItem, ChainType, RenderProfile, RenderSettings, RenderedConfig, ResultLog, SeqMap, TailscaleSettings, render,
 };
 use parking_lot::Mutex;
 use serde_yaml_ng::Mapping;
@@ -27,7 +25,6 @@ struct ConfigValues {
     render: RenderSettings,
     enable_dns_settings: bool,
     dns_override_confirmation: Option<String>,
-    tailscale: Option<IVergeTailscale>,
 }
 
 fn default_profile() -> RenderProfile {
@@ -97,7 +94,18 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     let enable_external_controller = enable_external_controller.unwrap_or(false);
     let dns_settings = verge_arc.dns_settings_for(profile_uid);
     let dns_override_confirmation = dns_settings.confirmation;
-    let tailscale = verge_arc.tailscale.clone();
+    let tailscale = verge_arc.tailscale.as_ref().map(|settings| TailscaleSettings {
+        enable: settings.enable,
+        name: settings.name.clone(),
+        hostname: settings.hostname.clone(),
+        auth_key: settings.auth_key.clone(),
+        state_dir: settings.state_dir.clone(),
+        accept_routes: settings.accept_routes,
+        routes: settings.routes.clone(),
+        udp: settings.udp,
+        dialer_proxy: settings.dialer_proxy.clone(),
+        exit_node: settings.exit_node.clone(),
+    });
 
     let (enable_tun, enable_builtin, socks_enabled, http_enabled, enable_dns_settings) = (
         enable_tun_mode.unwrap_or(false),
@@ -124,6 +132,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
             socks_enabled,
             http_enabled,
             enable_external_controller,
+            tailscale,
             #[cfg(not(target_os = "windows"))]
             redir_enabled,
             #[cfg(target_os = "linux")]
@@ -131,7 +140,6 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
         },
         enable_dns_settings,
         dns_override_confirmation,
-        tailscale,
     }
 }
 
@@ -276,7 +284,6 @@ pub async fn render_runtime_config(
     )
     .await;
     notify_discarded_keys(discarded_keys);
-    let config = use_tailscale(config, settings.tailscale.as_ref());
 
     Ok((config, exists_keys, logs, dns_override))
 }
